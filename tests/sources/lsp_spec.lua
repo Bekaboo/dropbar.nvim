@@ -241,4 +241,419 @@ describe('[source][lsp]', function()
       })
     end
   )
+
+  describe('refresh on LSP load', function()
+    local bar = require('dropbar.bar')
+    local utils = require('dropbar.utils')
+    local orig_buf = nil ---@type integer
+    local test_buf = nil ---@type integer
+    local win = nil ---@type integer
+
+    before_each(function()
+      win = vim.api.nvim_get_current_win()
+      orig_buf = vim.api.nvim_get_current_buf()
+      test_buf = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_buf_set_lines(test_buf, 0, -1, false, {
+        'function foo()',
+        '  return 1',
+        'end',
+      })
+      vim.api.nvim_win_set_buf(win, test_buf)
+      vim.api.nvim_win_set_cursor(win, { 2, 0 })
+      mock_client.cancel_request = function() end
+      mock_client.supports_method = function(_, method)
+        return method == 'textDocument/documentSymbol'
+      end
+      stub(vim.lsp, 'get_client_by_id', function(id)
+        if id == mock_client.id then
+          return mock_client
+        end
+      end)
+    end)
+
+    after_each(function()
+      if vim.lsp.get_client_by_id.revert then
+        vim.lsp.get_client_by_id:revert()
+      end
+      utils.menu.exec('close')
+      if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
+        vim.api.nvim_win_set_buf(win, orig_buf)
+      end
+      if test_buf and vim.api.nvim_buf_is_valid(test_buf) then
+        vim.api.nvim_buf_delete(test_buf, { force = true })
+      end
+    end)
+
+    it('refreshes dropbar when LSP finishes loading symbols', function()
+      local ready = false
+      ---@type dropbar_source_t
+      local fallback_source = {
+        get_symbols = function(buf, w, _)
+          return {
+            bar.dropbar_symbol_t:new({
+              buf = buf,
+              win = w,
+              name = 'ts_fn',
+            }),
+          }
+        end,
+      }
+
+      dropbar.setup({
+        bar = {
+          update_debounce = 0,
+          sources = {
+            utils.source.fallback({
+              lsp_source,
+              fallback_source,
+            }),
+          },
+        },
+        sources = {
+          lsp = {
+            valid_symbols = { 'Function' },
+            request = {
+              ttl_init = 5,
+              interval = 10,
+            },
+          },
+        },
+      })
+
+      ---@diagnostic disable-next-line: assign-type-mismatch
+      mock_client.request = function(_, method, _, handler)
+        if method ~= 'textDocument/documentSymbol' then
+          return
+        end
+        if not ready then
+          handler(nil, {}, {
+            method = 'textDocument/documentSymbol',
+            client_id = mock_client.id,
+          })
+        else
+          handler(nil, {
+            {
+              name = 'lsp_fn',
+              kind = 12,
+              range = {
+                start = { line = 0, character = 0 },
+                ['end'] = { line = 2, character = 3 },
+              },
+            },
+          }, {
+            method = 'textDocument/documentSymbol',
+            client_id = mock_client.id,
+          })
+        end
+        return true, 1
+      end
+
+      local winbar = _G.dropbar.bars[test_buf][win]
+      winbar:update()
+      vim.api.nvim_exec_autocmds('LspAttach', {
+        buffer = test_buf,
+        data = { client_id = mock_client.id },
+      })
+
+      assert.are.same('ts_fn', winbar.components[1].name)
+
+      ready = true
+      local refreshed = vim.wait(200, function()
+        return winbar.components[1] and winbar.components[1].name == 'lsp_fn'
+      end, 10)
+      assert.is_true(refreshed)
+    end)
+
+    it('does not retry a canceled request', function()
+      local requests = 0
+      local handlers = {} ---@type table<integer, function>
+      ---@diagnostic disable-next-line: assign-type-mismatch
+      mock_client.request = function(_, _, _, handler)
+        requests = requests + 1
+        handlers[requests] = handler
+        return true, requests
+      end
+      ---@diagnostic disable-next-line: assign-type-mismatch
+      mock_client.cancel_request = function(_, id)
+        local handler = handlers[id]
+        handlers[id] = nil
+        if handler then
+          handler({ code = -32800 }, nil, {})
+        end
+      end
+
+      dropbar.setup({
+        bar = {
+          update_debounce = 0,
+          sources = { lsp_source },
+        },
+        sources = {
+          lsp = {
+            valid_symbols = { 'Function' },
+            request = { interval = 10 },
+          },
+        },
+      })
+
+      _G.dropbar.bars[test_buf][win]:update()
+      vim.api.nvim_exec_autocmds('LspAttach', {
+        buffer = test_buf,
+        data = { client_id = mock_client.id },
+      })
+      assert.are.equal(1, requests)
+
+      -- Supersede the in-flight request, whose cancellation must not schedule
+      -- a retry of its own next to the request that replaced it
+      vim.api.nvim_exec_autocmds('TextChanged', { buffer = test_buf })
+      assert.are.equal(2, requests)
+
+      vim.wait(50) -- several request intervals
+      assert.are.equal(2, requests)
+    end)
+
+    it(
+      'refreshes dropbar on LspProgress end after initial requests gave up',
+      function()
+        local ready = false
+        ---@type dropbar_source_t
+        local fallback_source = {
+          get_symbols = function(buf, w, _)
+            return {
+              bar.dropbar_symbol_t:new({
+                buf = buf,
+                win = w,
+                name = 'ts_fn',
+              }),
+            }
+          end,
+        }
+
+        dropbar.setup({
+          bar = {
+            update_debounce = 0,
+            sources = {
+              utils.source.fallback({
+                lsp_source,
+                fallback_source,
+              }),
+            },
+          },
+          sources = {
+            lsp = {
+              valid_symbols = { 'Function' },
+              request = {
+                ttl_init = 1,
+                interval = 10,
+              },
+            },
+          },
+        })
+
+        mock_client.attached_buffers = { [test_buf] = true }
+        ---@diagnostic disable-next-line: assign-type-mismatch
+        mock_client.request = function(_, method, _, handler)
+          if method ~= 'textDocument/documentSymbol' then
+            return
+          end
+          if not ready then
+            handler(nil, {}, {
+              method = 'textDocument/documentSymbol',
+              client_id = mock_client.id,
+            })
+          else
+            handler(nil, {
+              {
+                name = 'lsp_progress_fn',
+                kind = 12,
+                range = {
+                  start = { line = 0, character = 0 },
+                  ['end'] = { line = 2, character = 3 },
+                },
+              },
+            }, {
+              method = 'textDocument/documentSymbol',
+              client_id = mock_client.id,
+            })
+          end
+          return true, 1
+        end
+
+        local winbar = _G.dropbar.bars[test_buf][win]
+        winbar:update()
+        vim.api.nvim_exec_autocmds('LspAttach', {
+          buffer = test_buf,
+          data = { client_id = mock_client.id },
+        })
+        vim.wait(30)
+        assert.are.same('ts_fn', winbar.components[1].name)
+
+        ready = true
+        vim.api.nvim_exec_autocmds('LspProgress', {
+          pattern = 'end',
+          data = { client_id = mock_client.id },
+        })
+
+        local refreshed = vim.wait(200, function()
+          return winbar.components[1]
+            and winbar.components[1].name == 'lsp_progress_fn'
+        end, 10)
+        assert.is_true(refreshed)
+      end
+    )
+
+    it(
+      'does not restart a running request chain on LspProgress end',
+      function()
+        local requests = 0
+        mock_client.attached_buffers = { [test_buf] = true }
+        ---@diagnostic disable-next-line: assign-type-mismatch
+        mock_client.request = function()
+          requests = requests + 1
+          return true, requests
+        end
+
+        dropbar.setup({
+          bar = {
+            update_debounce = 0,
+            sources = { lsp_source },
+          },
+          sources = {
+            lsp = {
+              valid_symbols = { 'Function' },
+            },
+          },
+        })
+
+        _G.dropbar.bars[test_buf][win]:update()
+        vim.api.nvim_exec_autocmds('LspAttach', {
+          buffer = test_buf,
+          data = { client_id = mock_client.id },
+        })
+        assert.are.equal(1, requests)
+
+        -- The request never answers, so its chain is still running and owns the
+        -- request budget. Progress events must neither cancel it nor add requests.
+        for _ = 1, 5 do
+          vim.api.nvim_exec_autocmds('LspProgress', {
+            pattern = 'end',
+            data = { client_id = mock_client.id },
+          })
+        end
+        assert.are.equal(1, requests)
+      end
+    )
+
+    it('holds back dropbar refresh until user leaves open menu', function()
+      local pending_handler = nil ---@type function?
+      ---@type dropbar_source_t
+      local fallback_source = {
+        get_symbols = function(buf, w, _)
+          return {
+            bar.dropbar_symbol_t:new({
+              buf = buf,
+              win = w,
+              name = 'ts_fn',
+              siblings = {
+                bar.dropbar_symbol_t:new({
+                  buf = buf,
+                  win = w,
+                  name = 'ts_fn',
+                  children = {
+                    bar.dropbar_symbol_t:new({
+                      buf = buf,
+                      win = w,
+                      name = 'ts_child',
+                    }),
+                  },
+                }),
+              },
+            }),
+          }
+        end,
+      }
+
+      dropbar.setup({
+        bar = {
+          update_debounce = 0,
+          sources = {
+            utils.source.fallback({
+              lsp_source,
+              fallback_source,
+            }),
+          },
+        },
+        sources = {
+          lsp = {
+            valid_symbols = { 'Function' },
+          },
+        },
+      })
+
+      ---@diagnostic disable-next-line: assign-type-mismatch
+      mock_client.request = function(_, method, _, handler)
+        if method ~= 'textDocument/documentSymbol' then
+          return
+        end
+        pending_handler = handler
+        return true, 1
+      end
+
+      local winbar = _G.dropbar.bars[test_buf][win]
+      winbar:update()
+      vim.api.nvim_exec_autocmds('LspAttach', {
+        buffer = test_buf,
+        data = { client_id = mock_client.id },
+      })
+
+      assert.are.same('ts_fn', winbar.components[1].name)
+      assert.is_function(pending_handler)
+
+      -- Open root menu and a nested sub-menu from the fallback treesitter symbol
+      winbar.components[1]:on_click()
+      local root_menu = winbar.components[1].menu
+      assert.is_truthy(root_menu)
+      assert.is_true(root_menu.is_opened)
+
+      root_menu.entries[1].components[1]:on_click()
+      local sub_menu = root_menu.sub_menu
+      assert.is_truthy(sub_menu)
+      assert.is_true(sub_menu.is_opened)
+      assert.are.equal(sub_menu.win, vim.api.nvim_get_current_win())
+
+      -- LSP finishes loading while user is browsing sub-menu
+      pending_handler(nil, {
+        {
+          name = 'lsp_fn',
+          kind = 12,
+          range = {
+            start = { line = 0, character = 0 },
+            ['end'] = { line = 2, character = 3 },
+          },
+        },
+      }, {
+        method = 'textDocument/documentSymbol',
+        client_id = mock_client.id,
+      })
+
+      vim.wait(50)
+      assert.is_true(root_menu.is_opened)
+      assert.is_true(sub_menu.is_opened)
+      assert.are.equal(sub_menu.win, vim.api.nvim_get_current_win())
+      assert.are.same('ts_fn', winbar.components[1].name)
+
+      -- Closing only the sub-menu keeps user in root menu; update stays held back
+      sub_menu:close()
+      vim.wait(50)
+      assert.is_true(root_menu.is_opened)
+      assert.are.equal(root_menu.win, vim.api.nvim_get_current_win())
+      assert.are.same('ts_fn', winbar.components[1].name)
+
+      -- Closing root menu leaves menu completely; held-back update now runs
+      root_menu:close()
+      local refreshed = vim.wait(200, function()
+        return winbar.components[1] and winbar.components[1].name == 'lsp_fn'
+      end, 10)
+      assert.is_true(refreshed)
+    end)
+  end)
 end)

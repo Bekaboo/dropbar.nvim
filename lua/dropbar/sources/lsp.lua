@@ -13,6 +13,12 @@ setmetatable(lsp_buf_symbols, {
   end,
 })
 
+---Whether the last request chain of a buffer ended without symbols
+---A chain schedules its own retries, so this is set only when nothing is
+---scheduled anymore, and cleared when a new chain starts
+---@type table<integer, boolean>
+local lsp_buf_gave_up = {}
+
 ---@alias lsp_client_t table
 
 ---@class lsp_range_t
@@ -285,10 +291,17 @@ end
 ---@param ttl integer? limit the number of recursive requests, default 60
 local function update_symbols(buf, ttl)
   ttl = ttl or configs.opts.sources.lsp.request.ttl_init
-  if ttl <= 0 or not vim.api.nvim_buf_is_valid(buf) then
+  if not vim.api.nvim_buf_is_valid(buf) then
     lsp_buf_symbols[buf] = nil
+    lsp_buf_gave_up[buf] = nil
     return
   end
+  if ttl <= 0 then
+    lsp_buf_symbols[buf] = nil
+    lsp_buf_gave_up[buf] = true
+    return
+  end
+  lsp_buf_gave_up[buf] = nil
 
   local function defer_update_symbols()
     vim.defer_fn(function()
@@ -317,10 +330,17 @@ local function update_symbols(buf, ttl)
     'textDocument/documentSymbol',
     { textDocument = vim.lsp.util.make_text_document_params(buf) },
     function(err, symbols, _)
+      -- A canceled request was superseded by a newer one that owns the retries
+      -- now, retrying it here would only multiply request chains
+      if err and err.code == vim.lsp.protocol.ErrorCodes.RequestCancelled then
+        return
+      end
       if err or not symbols or vim.tbl_isempty(symbols) then
         defer_update_symbols()
         return
       end
+
+      local was_empty = vim.tbl_isempty(lsp_buf_symbols[buf])
 
       -- Unify symbols to common format and sort by position since LSP
       -- responses can be disordered i.e. later symbols can appear first
@@ -345,6 +365,12 @@ local function update_symbols(buf, ttl)
         -- - https://www.lua.org/manual/5.4/manual.html#pdf-table.sort
         return l1 < l2 or l1 == l2 and c1 < c2
       end)
+
+      if was_empty then
+        vim.schedule(function()
+          utils.bar.exec('update', { buf = buf })
+        end)
+      end
     end,
     buf
   )
@@ -377,6 +403,7 @@ local function attach(buf)
       callback = function(args)
         update_symbols(args.buf)
       end,
+      desc = 'Update LSP symbols of the buffer on dropbar update events.',
     }
   )
 end
@@ -392,9 +419,20 @@ local function detach(buf)
     vim.api.nvim_del_autocmd(vim.b[buf].dropbar_lsp_attached)
     vim.b[buf].dropbar_lsp_attached = nil
     lsp_buf_symbols[buf] = nil
-    for _, dropbar in pairs(_G.dropbar.bars[buf]) do
-      dropbar:update()
-    end
+    lsp_buf_gave_up[buf] = nil
+    utils.bar.exec('update', { buf = buf })
+  end
+end
+
+---Get the LSP client behind an autocmd's `data.client_id` if it supports
+---document symbols
+---@param data {client_id: integer}? `args.data` of an LSP autocmd
+---@return vim.lsp.Client?
+local function symbol_client(data)
+  local id = data and data.client_id
+  local client = id and vim.lsp.get_client_by_id(id)
+  if client and client:supports_method('textDocument/documentSymbol') then
+    return client
   end
 end
 
@@ -421,13 +459,32 @@ local function init()
     desc = 'Attach LSP symbol getter to buffer when an LS that supports documentSymbol attaches.',
     group = groupid,
     callback = function(args)
-      local id = args.data and args.data.client_id
-      if not id then
+      if symbol_client(args.data) then
+        attach(args.buf)
+      end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd({ 'LspProgress' }, {
+    desc = 'Update LSP symbols when LS finishes loading.',
+    group = groupid,
+    pattern = 'end',
+    callback = function(args)
+      local client = symbol_client(args.data)
+      if not client then
         return
       end
-      local client = vim.lsp.get_client_by_id(id)
-      if client and client:supports_method('textDocument/documentSymbol') then
-        attach(args.buf)
+      for buf in pairs(client.attached_buffers) do
+        -- `vim.b[buf]` errors on a buffer that is already gone, and a client
+        -- can still list one while it is being detached
+        if
+          vim.api.nvim_buf_is_valid(buf)
+          and vim.b[buf].dropbar_lsp_attached
+          and lsp_buf_gave_up[buf]
+          and vim.tbl_isempty(lsp_buf_symbols[buf])
+        then
+          update_symbols(buf)
+        end
       end
     end,
   })
