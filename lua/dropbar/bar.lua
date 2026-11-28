@@ -1,5 +1,6 @@
 local configs = require('dropbar.configs')
 local utils = require('dropbar.utils')
+local groupid = vim.api.nvim_create_augroup('dropbar.bar', {})
 
 ---Sanitize string by removing the newline character and all that follows
 ---Symbols with newline in their name can cause error when creating menu
@@ -294,6 +295,7 @@ end
 ---@field in_pick_mode boolean? whether the dropbar is in pick mode
 ---@field symbol_on_hover dropbar_symbol_t? previous symbol under mouse hovering in the dropbar
 ---@field last_update_request_time number? timestamp of the last update request in ms, see :h uv.now()
+---@field update_pending boolean? whether an update is held back by an open menu
 local dropbar_t = {}
 dropbar_t.__index = dropbar_t
 
@@ -521,11 +523,45 @@ function dropbar_t:_update()
   self:redraw()
 end
 
+---Menu opened from one of the components of the dropbar, if any
+---@return dropbar_menu_t?
+function dropbar_t:_open_menu()
+  for _, component in ipairs(self.components) do
+    if component.menu and component.menu.is_opened then
+      return component.menu:root()
+    end
+  end
+end
+
 ---Update dropbar components from sources and redraw dropbar with debounce,
 ---supposed to be called on events `CursorMoved`, `CursorMovedI`,
 ---`TextChanged`, and `TextChangedI`
 ---@return nil
 function dropbar_t:update()
+  -- `_update()` deletes every component and with it the menu it opened, see
+  -- `dropbar_symbol_t:del()`, so hold the update back until the menu is gone
+  -- instead of yanking the user out of it. `is_opened` turns false before the
+  -- root menu window is closed, so wait for the root window to go away.
+  local root = self:_open_menu()
+  if root and root.win and vim.api.nvim_win_is_valid(root.win) then
+    if self.update_pending then
+      return
+    end
+    self.update_pending = true
+    vim.api.nvim_create_autocmd('WinClosed', {
+      desc = 'Update dropbar once its open menu is closed.',
+      group = groupid,
+      pattern = tostring(root.win),
+      once = true,
+      callback = vim.schedule_wrap(function()
+        self.update_pending = nil
+        self:update()
+      end),
+    })
+    return
+  end
+  self.update_pending = nil
+
   local first_request = not self.last_update_request_time
   local request_time = vim.uv.now()
   self.last_update_request_time = request_time
