@@ -501,6 +501,48 @@ describe('[source][lsp]', function()
       end
     )
 
+    it(
+      'does not restart a running request chain on LspProgress end',
+      function()
+        local requests = 0
+        mock_client.attached_buffers = { [test_buf] = true }
+        ---@diagnostic disable-next-line: assign-type-mismatch
+        mock_client.request = function()
+          requests = requests + 1
+          return true, requests
+        end
+
+        dropbar.setup({
+          bar = {
+            update_debounce = 0,
+            sources = { lsp_source },
+          },
+          sources = {
+            lsp = {
+              valid_symbols = { 'Function' },
+            },
+          },
+        })
+
+        _G.dropbar.bars[test_buf][win]:update()
+        vim.api.nvim_exec_autocmds('LspAttach', {
+          buffer = test_buf,
+          data = { client_id = mock_client.id },
+        })
+        assert.are.equal(1, requests)
+
+        -- The request never answers, so its chain is still running and owns the
+        -- request budget. Progress events must neither cancel it nor add requests.
+        for _ = 1, 5 do
+          vim.api.nvim_exec_autocmds('LspProgress', {
+            pattern = 'end',
+            data = { client_id = mock_client.id },
+          })
+        end
+        assert.are.equal(1, requests)
+      end
+    )
+
     it('holds back dropbar refresh until user leaves open menu', function()
       local pending_handler = nil ---@type function?
       ---@type dropbar_source_t
