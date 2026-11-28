@@ -36,6 +36,14 @@ _G.dropbar.bars = setmetatable({}, {
         this[win] = bar.dropbar_t:new({
           sources = configs.eval(configs.opts.bar.sources, buf, win),
         })
+        -- A bar only comes into existence when its winbar is first evaluated,
+        -- so bars rendered earlier cannot see the buffers of windows that
+        -- have not been rendered yet. That staleness matters to sources that
+        -- resolve collisions between visible buffers, e.g. the path source
+        -- with `opts.sources.path.unique`, where `nvim -o a/x.lua b/x.lua`
+        -- would render the first window before the second bar exists. Request
+        -- an update of every existing bar so all of them see the new one.
+        utils.bar.exec('update')
         return this[win]
       end,
     })

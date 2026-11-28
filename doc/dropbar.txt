@@ -1,4 +1,4 @@
-*dropbar.txt*                                         Last change: 2026 May 31
+*dropbar.txt*                                    Last change: 2026 November 15
 
 ==============================================================================
 INTRODUCTION                                            *dropbar-introduction*

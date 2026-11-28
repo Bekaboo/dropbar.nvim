@@ -55,6 +55,9 @@ describe('[source][path]', function()
     -- symlink (e.g. macOS `/var` -> `/private/var`)
     cwd = vim.fn.getcwd()
     dropbar.setup({
+      bar = {
+        sources = { source_path },
+      },
       sources = {
         path = {
           unique = true,
@@ -95,6 +98,48 @@ describe('[source][path]', function()
       symbol_names(source_path.get_symbols(buf2, win2, {}))
     )
   end)
+
+  it(
+    'extends depth of the both windows when another window shows a buffer with the same basename',
+    function()
+      local buf1, win1 = add_buffer(cwd .. '/a/foo.lua')
+      local buf2, win2 = add_buffer(cwd .. '/b/foo.lua')
+
+      -- Forget the bars registered by `add_buffer()` so that they are created by
+      -- evaluating each window's winbar, as nvim does when redrawing winbars
+      _G.dropbar.bars[buf1] = nil
+      _G.dropbar.bars[buf2] = nil
+
+      ---Get the names of the symbols rendered in the dropbar of `win`
+      ---@param win integer
+      ---@return string[]
+      local function rendered_names(win)
+        local dropbar_t = _G.dropbar.bars[vim.api.nvim_win_get_buf(win)][win]
+        return symbol_names(dropbar_t.components)
+      end
+
+      ---Render the winbar of `win` as nvim does on redraw
+      ---@param win integer
+      ---@return string[]
+      local function render(win)
+        vim.api.nvim_win_call(win, function()
+          return _G.dropbar()
+        end)
+        return rendered_names(win)
+      end
+
+      -- The first window is rendered before the second window's bar exists, so
+      -- its bar cannot tell that two buffers share the same file name
+      render(win1)
+      assert.are.same({ 'b', 'foo.lua' }, render(win2))
+
+      -- The first window's dropbar is extended to disambiguate the two buffers
+      vim.wait(1000, function()
+        return #rendered_names(win1) == 2
+      end)
+      assert.are.same({ 'a', 'foo.lua' }, rendered_names(win1))
+    end
+  )
 
   it('extends depth by the minimum needed to disambiguate', function()
     local buf1, win1 = add_buffer(cwd .. '/a/b/c')
