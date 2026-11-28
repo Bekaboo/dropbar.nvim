@@ -670,12 +670,14 @@ end
 ---Compute the required path depth for each visible buffer whose dropbar uses
 ---the path source, so that buffers sharing a file name show enough ancestor
 ---directories to be told apart
----@return table<integer, integer> buf -> required depth
+---@return table<integer, integer> required_depths buf -> required depth
+---@return integer[] visible_bufs bufs with a visible dropbar, sorted
 local function unique_depths()
   local path_source ---@type dropbar_source_t?
   ---Groups of buffers sharing a basename
   ---@type table<string, { buf: integer, path: string }[]>
   local by_basename = {}
+  local visible_bufs = {} ---@type integer[]
 
   for _, wins in pairs((_G.dropbar and _G.dropbar.bars) or {}) do
     for _, dropbar in pairs(wins) do
@@ -698,6 +700,7 @@ local function unique_depths()
           end
         end
         if uses_path_source then
+          table.insert(visible_bufs, buf)
           local path = fs_normalize(vim.api.nvim_buf_get_name(buf))
           if path ~= '' then
             local basename = vim.fs.basename(path)
@@ -709,7 +712,7 @@ local function unique_depths()
     end
   end
 
-  local depths = {} ---@type table<integer, integer>
+  local required_depths = {} ---@type table<integer, integer>
   for _, group in pairs(by_basename) do
     if #group > 1 then
       local diffs = path_diffs(vim.tbl_map(function(entry)
@@ -718,12 +721,32 @@ local function unique_depths()
       for i, entry in ipairs(group) do
         local diff = diffs[i]
         if diff and diff ~= '' then
-          depths[entry.buf] = 1 + component_count(diff)
+          required_depths[entry.buf] = 1 + component_count(diff)
         end
       end
     end
   end
-  return depths
+  table.sort(visible_bufs)
+  return required_depths, visible_bufs
+end
+
+---Bufs whose dropbar was visible at the last refresh of all dropbars
+---@type integer[]?
+local refreshed_bufs
+
+---Refresh all dropbars when the set of visible ones changed
+---A dropbar only exists once its winbar has been evaluated, so a dropbar
+---rendered before another window appeared cannot see that window's buffer and
+---may show an ambiguous path. Refreshing every dropbar makes all of them
+---disambiguate against the buffers visible now. The refresh re-enters this
+---function with an unchanged set, so it happens once per change.
+---@param visible_bufs integer[] bufs with a visible dropbar, sorted
+local function refresh_bars(visible_bufs)
+  if vim.deep_equal(visible_bufs, refreshed_bufs) then
+    return
+  end
+  refreshed_bufs = visible_bufs
+  utils.bar.exec('update')
 end
 
 ---Get list of dropbar symbols of the parent directories of given buffer
@@ -744,9 +767,11 @@ local function get_symbols(buf, win, _)
   local depth = path_opts.max_depth
 
   if path_opts.unique then
-    local required = unique_depths()[buf]
-    if required then
-      depth = math.max(depth, required)
+    local required_depths, visible_bufs = unique_depths()
+    refresh_bars(visible_bufs)
+    local required_depth = required_depths[buf]
+    if required_depth then
+      depth = math.max(depth, required_depth)
     end
   end
   depth = math.min(depth, #paths)
