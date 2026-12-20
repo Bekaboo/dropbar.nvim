@@ -19,6 +19,9 @@ setmetatable(lsp_buf_symbols, {
 ---@type table<integer, boolean>
 local lsp_buf_gave_up = {}
 
+---@type table<integer, {client: vim.lsp.Client, id: integer?}>
+local pending = {}
+
 ---@alias lsp_client_t table
 
 ---@class lsp_range_t
@@ -318,18 +321,23 @@ local function update_symbols(buf, ttl)
     return
   end
 
-  ---@diagnostic disable: param-type-mismatch, inject-field
-  -- Cancel previous request before making new request since
-  -- responses from outdated requests are not helpful, fix
-  -- https://github.com/Bekaboo/dropbar.nvim/issues/249
-  if client._dropbar_request_id then
-    client:cancel_request(client._dropbar_request_id)
+  -- A client can serve several buffers. Only supersede this buffer's request.
+  local previous = pending[buf]
+  local request = { client = client }
+  pending[buf] = request
+  if previous and previous.id then
+    previous.client:cancel_request(previous.id)
   end
 
-  local _, request_id = client:request(
+  ---@diagnostic disable: param-type-mismatch
+  local sent, request_id = client:request(
     'textDocument/documentSymbol',
     { textDocument = vim.lsp.util.make_text_document_params(buf) },
     function(err, symbols, _)
+      if pending[buf] ~= request then
+        return
+      end
+      pending[buf] = nil
       -- A canceled request was superseded by a newer one that owns the retries
       -- now, retrying it here would only multiply request chains
       if err and err.code == vim.lsp.protocol.ErrorCodes.RequestCancelled then
@@ -374,8 +382,11 @@ local function update_symbols(buf, ttl)
     end,
     buf
   )
-  client._dropbar_request_id = request_id
-  ---@diagnostic enable: param-type-mismatch, inject-field
+  ---@diagnostic enable: param-type-mismatch
+  request.id = request_id
+  if not sent and pending[buf] == request then
+    pending[buf] = nil
+  end
 end
 
 ---Attach LSP symbol getter to buffer
@@ -411,6 +422,7 @@ end
 ---Detach LSP symbol getter from buffer
 ---@param buf integer buffer handler
 local function detach(buf)
+  pending[buf] = nil
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end
