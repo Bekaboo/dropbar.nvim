@@ -26,10 +26,11 @@ describe('[source][lsp]', function()
   end)
 
   it('cancels previous request before making new request', function()
+    local first_request_id = 1
     ---@diagnostic disable: assign-type-mismatch
     mock_client.cancel_request = spy.new(function() end)
     mock_client.request = spy.new(function()
-      return true, 1
+      return true, first_request_id
     end)
     ---@diagnostic enable: assign-type-mismatch
 
@@ -42,8 +43,6 @@ describe('[source][lsp]', function()
 
     assert.spy(mock_client.request).was.called(1)
     assert.spy(mock_client.cancel_request).was.called(0)
-
-    local first_request_id = mock_client._dropbar_request_id
 
     -- Second request, use autocmd to trigger update
     -- Don't use `get_symbols()` here as the result from first request is
@@ -58,6 +57,53 @@ describe('[source][lsp]', function()
       .spy(mock_client.cancel_request).was
       .called_with(mock_client, first_request_id)
     assert.spy(mock_client.request).was.called(2)
+  end)
+
+  it('only cancels pending requests for the updated buffer', function()
+    -- Initialize the source before attaching the two test buffers.
+    local client = mock_client
+    mock_client = nil
+    lsp_source.get_symbols(0, 0, { 1, 0 })
+    mock_client = client
+    local handlers, canceled = {}, {}
+    mock_client.request = function(_, _, _, handler)
+      table.insert(handlers, handler)
+      return true, #handlers
+    end
+    mock_client.cancel_request = function(_, id)
+      table.insert(canceled, id)
+      return true
+    end
+
+    local a = vim.api.nvim_create_buf(true, false)
+    local b = vim.api.nvim_create_buf(true, false)
+    local lookup = stub(vim.lsp, 'get_client_by_id', function()
+      return mock_client
+    end)
+    mock_client.supports_method = function()
+      return true
+    end
+    for _, buf in ipairs({ a, b }) do
+      vim.api.nvim_exec_autocmds('LspAttach', {
+        group = 'dropbar.sources.lsp',
+        buffer = buf,
+        data = { client_id = mock_client.id },
+      })
+    end
+    lookup:revert()
+    assert.are.equal(2, #handlers)
+    assert.are.same({}, canceled)
+
+    local err = { code = vim.lsp.protocol.ErrorCodes.RequestCancelled }
+    handlers[2](err)
+    vim.api.nvim_exec_autocmds('TextChanged', { buffer = b })
+    assert.are.same({}, canceled)
+    vim.api.nvim_exec_autocmds('TextChanged', { buffer = a })
+    handlers[1](err) -- late reply must not clear the replacement
+    vim.api.nvim_exec_autocmds('TextChanged', { buffer = a })
+    assert.are.same({ 1, 4 }, canceled)
+    vim.api.nvim_buf_delete(a, { force = true })
+    vim.api.nvim_buf_delete(b, { force = true })
   end)
 
   it('sorts symbols by their start positions', function()
