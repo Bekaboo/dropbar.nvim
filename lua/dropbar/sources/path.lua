@@ -418,7 +418,8 @@ local function preview(sym)
   end
 
   -- Follow symlinks
-  local path = (vim.npcall or vim.F.npcall)(vim.uv.fs_realpath, sym.data.path) or ''
+  local path = (vim.npcall or vim.F.npcall)(vim.uv.fs_realpath, sym.data.path)
+    or ''
 
   -- Preview buffer already contains contents of file to preview
   local preview_bufname = vim.fn.bufname(preview_buf)
