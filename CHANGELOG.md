@@ -1,5 +1,13 @@
 # Changelog
 
+## [14.3.1](https://github.com/Bekaboo/dropbar.nvim/compare/v14.3.0...v14.3.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **compat,sources:** compat for `vim.F.npcall` deprecated in nvim 0.13 ([0b42bfc](https://github.com/Bekaboo/dropbar.nvim/commit/0b42bfcd446c39756bc744a1d70e5be7d6149122))
+* **sources.lsp:** cancel only pending symbol requests for the same buffer ([#293](https://github.com/Bekaboo/dropbar.nvim/issues/293)) ([d5cb528](https://github.com/Bekaboo/dropbar.nvim/commit/d5cb528bbc795ed3afebca21262403df9479bab7))
+
 ## [14.3.0](https://github.com/Bekaboo/dropbar.nvim/compare/v14.2.1...v14.3.0) (2026-11-28)
 
 
