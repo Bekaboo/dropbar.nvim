@@ -58,6 +58,78 @@ describe('[source][markdown]', function()
     )
   end)
 
+  describe('parser', function()
+    ---Get the names of the symbols at each line of a new markdown buffer, while
+    ---moving down from the first line to the last
+    ---@param lines string[]
+    ---@return string[][]
+    local function get_names_at_lines(lines)
+      vim.cmd.enew()
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+      vim.bo.filetype = 'markdown'
+      local names = {}
+      for lnum = 1, #lines do
+        names[lnum] = vim.tbl_map(
+          function(symbol)
+            return symbol.name
+          end,
+          source_markdown.get_symbols(
+            vim.api.nvim_get_current_buf(),
+            vim.api.nvim_get_current_win(),
+            { lnum, 0 }
+          )
+        )
+      end
+      return names
+    end
+
+    it('does not skip lines when parsing incrementally', function()
+      local lines = {}
+      local names = {}
+      for lnum = 1, 500 do
+        lines[lnum] = '# H' .. lnum
+        names[lnum] = { 'H' .. lnum }
+      end
+      assert.are.same(names, get_names_at_lines(lines))
+    end)
+
+    it('should ignore headings between tildes', function()
+      assert.are.same(
+        { {}, {}, {}, {}, { 'H1' } },
+        get_names_at_lines({ '~~~sh', 'ls', '# Comment', '~~~', '# H1' })
+      )
+    end)
+
+    it('only closes code blocks with a matching fence', function()
+      assert.are.same(
+        { {}, {}, {}, {}, {}, {}, { 'H1' } },
+        get_names_at_lines({
+          '````md',
+          '```',
+          '# Comment',
+          '~~~~',
+          '````sh',
+          '````',
+          '# H1',
+        })
+      )
+    end)
+
+    it('closes code blocks with an indented fence', function()
+      assert.are.same(
+        { {}, {}, {}, { 'H1' } },
+        get_names_at_lines({ '```', '# Comment', '   ```', '# H1' })
+      )
+    end)
+
+    it('does not take inline code for a code block', function()
+      assert.are.same(
+        { {}, { 'H1' } },
+        get_names_at_lines({ '```code``` and text', '# H1' })
+      )
+    end)
+  end)
+
   describe('symbol tree', function()
     it('has correct structure', function()
       local tree = {}
