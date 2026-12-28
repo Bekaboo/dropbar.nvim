@@ -798,7 +798,6 @@ end
 
 ---Restore menu buffer and entries in their original order
 ---before modification by fuzzy finding
----@version JIT
 function dropbar_menu_t:fuzzy_find_restore_entries()
   if not self.fzf_state then
     return
@@ -815,8 +814,7 @@ function dropbar_menu_t:fuzzy_find_restore_entries()
   end
 end
 
----Stop fuzzy finding and clean up allocated memory
----@version JIT
+---Stop fuzzy finding and close the input window
 function dropbar_menu_t:fuzzy_find_close()
   if not self.fzf_state then
     return
@@ -829,7 +827,6 @@ function dropbar_menu_t:fuzzy_find_close()
     end
   end
   local input_win = self.fzf_state.win
-  self.fzf_state:gc()
   self.fzf_state = nil
   if vim.api.nvim_win_is_valid(input_win) then
     vim.cmd.stopinsert({ mods = { emsg_silent = true } })
@@ -848,7 +845,6 @@ end
 --- component is selected, respectively
 --- - If it is a function, it receives the `dropbar_menu_entry_t` as an
 --- argument and should return the `dropbar_symbol_t` that is to be clicked
----@version JIT
 function dropbar_menu_t:fuzzy_find_click_on_entry(component)
   if self.sub_menu then
     self.sub_menu:close()
@@ -952,26 +948,10 @@ end
 
 ---Enable fuzzy finding mode
 ---@param opts? table<string, any>
----@version JIT
 function dropbar_menu_t:fuzzy_find_open(opts)
+  local matcher = opts and opts.matcher or configs.opts.fzf.matcher
   opts = vim.tbl_deep_extend('force', configs.opts.fzf, opts or {})
-
-  if not jit then
-    vim.notify_once(
-      '[dropbar.nvim] fuzzy finding requires LuaJIT',
-      vim.log.levels.ERROR
-    )
-    return
-  elseif not utils.fzf then
-    vim.notify_once(
-      '[dropbar.nvim] fzf-lib is not installed',
-      vim.log.levels.ERROR
-    )
-    return
-  end
-
-  -- cache namespace
-  local fzf_lib = utils.fzf.fzf_lib
+  opts.matcher = matcher
 
   if self.fzf_state then
     self:fuzzy_find_close()
@@ -1034,47 +1014,25 @@ function dropbar_menu_t:fuzzy_find_open(opts)
     local text = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
     if not text or #text < 1 then
       vim.schedule(function()
+        if self.fzf_state ~= fzf_state then
+          return
+        end
+        vim.api.nvim_buf_clear_namespace(self.buf, ns_id, 0, -1)
         self:fuzzy_find_restore_entries()
         move_cursor({ 1, 1 })
       end)
       return
     end
-    local pattern = fzf_lib.parse_pattern(text, 0, true)
-    for _, fzf_entry in ipairs(fzf_state.entries) do
-      fzf_entry.score =
-        fzf_lib.get_score(fzf_entry.str, pattern, fzf_state.slab)
-      fzf_entry.first = math.huge
-      if fzf_entry.score > 1 then
-        local positions =
-          fzf_lib.get_pos(fzf_entry.str, pattern, fzf_state.slab)
-        if positions and #positions > 0 then
-          fzf_entry.first = positions[1]
-          fzf_entry.pos = positions
-        end
-      end
-    end
-    fzf_lib.free_pattern(pattern)
-
-    table.sort(fzf_state.entries, function(a, b)
-      if a.score ~= b.score then
-        return a.score > b.score
-      elseif a.first ~= b.first then
-        return a.first < b.first
-      else
-        return a.index < b.index
-      end
-    end)
-    for i, fzf_entry in ipairs(fzf_state.entries) do
-      if fzf_entry.score > 1 then
-        self.entries[i] = fzf_state.menu_entries[fzf_entry.index]
-      else
-        self.entries[i] = nil
-        fzf_entry.pos = nil
-        fzf_entry.first = math.huge
-      end
-    end
+    local matches = fzf_state.matcher:match(text, fzf_state.candidates)
 
     vim.schedule(function()
+      if self.fzf_state ~= fzf_state then
+        return
+      end
+      self.entries = {}
+      for i, result in ipairs(matches) do
+        self.entries[i] = fzf_state.menu_entries[result.index]
+      end
       vim.api.nvim_buf_clear_namespace(self.buf, ns_id, 0, -1)
       self:fill_buf()
       local cursor = self.cursor or self.prev_cursor
@@ -1089,19 +1047,18 @@ function dropbar_menu_t:fuzzy_find_open(opts)
           self:update_current_context_hl(hl_line)
         end
       end
-      for i, fzf_entry in ipairs(fzf_state.entries) do
-        if fzf_entry.score >= 2 and fzf_entry.pos then
-          for _, pos_idx in ipairs(fzf_entry.pos) do
-            local pos = fzf_entry.locations[pos_idx]
+      for i, result in ipairs(matches) do
+        local locations = fzf_state.entries[result.index].locations
+        for _, range in ipairs(result.ranges) do
+          -- A searchable range can cross characters omitted from the menu line.
+          for byte = range[1] + 1, range[2] do
+            local pos = locations[byte]
             vim.api.nvim_buf_set_extmark(self.buf, ns_id, i - 1, pos - 1, {
               end_col = pos,
               hl_group = 'DropBarFzfMatch',
               priority = vim.highlight.priorities.user + 10,
             })
           end
-          fzf_entry.pos = nil
-        else
-          break
         end
       end
       if #self.entries > 0 then
@@ -1119,15 +1076,17 @@ function dropbar_menu_t:fuzzy_find_open(opts)
 
   vim.api.nvim_buf_attach(buf, false, { on_lines = on_update })
 
-  -- make sure allocated memory is freed (done in fuzzy_find_stop())
   vim.api.nvim_create_autocmd({ 'BufUnload', 'BufWinLeave', 'WinLeave' }, {
     group = augroup,
     buffer = buf,
     once = true,
     callback = function()
-      if prev_cursor and vim.api.nvim_win_is_valid(self.win) then
+      if prev_cursor then
+        local menu_win = self.win
         vim.schedule(function()
-          move_cursor(prev_cursor)
+          if self.win == menu_win and vim.api.nvim_win_is_valid(menu_win) then
+            move_cursor(prev_cursor)
+          end
         end)
       end
       self:fuzzy_find_close()

@@ -525,30 +525,28 @@ describe('[menu]', function()
       local win = menu_it.fzf_state.win
       local buf = vim.api.nvim_win_get_buf(win)
       vim.api.nvim_buf_set_lines(buf, 0, -1, true, { '2' })
-      assert.are.same(2, #menu_it.entries)
+      assert(vim.wait(1000, function()
+        return #menu_it.entries == 2
+      end))
       vim.api.nvim_buf_set_lines(buf, 0, -1, true, { '12' })
-      assert.are.same(1, #menu_it.entries)
+      assert(vim.wait(1000, function()
+        return #menu_it.entries == 1
+      end))
     end)
     it('restores entries when exiting', function()
       menu_it:fuzzy_find_open()
       local win = menu_it.fzf_state.win
       local buf = vim.api.nvim_win_get_buf(win)
       vim.api.nvim_buf_set_lines(buf, 0, -1, true, { '12' })
-      assert.are.same(1, #menu_it.entries)
+      assert(vim.wait(1000, function()
+        return #menu_it.entries == 1
+      end))
 
       menu_it:fuzzy_find_close()
 
       assert.is_false(vim.api.nvim_win_is_valid(win))
       assert.is_false(vim.api.nvim_buf_is_valid(buf))
       assert.are.same(3, #menu_it.entries)
-    end)
-    it('frees memory with fzf_state:gc()', function()
-      menu_it:fuzzy_find_open()
-      local gc_metamethod = spy.on(menu_it.fzf_state, 'gc')
-
-      menu_it:fuzzy_find_close()
-
-      assert.spy(gc_metamethod).was.called(1)
     end)
   end)
 end)

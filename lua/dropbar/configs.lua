@@ -1,5 +1,6 @@
 local utils = require('dropbar.utils')
 local api = require('dropbar.api')
+local matchers = require('dropbar.matchers')
 local M = {}
 
 ---@class dropbar_configs_t
@@ -523,6 +524,8 @@ M.opts = {
     },
   },
   fzf = {
+    ---@type dropbar_matcher_t
+    matcher = matchers.builtin,
     win_configs = {
       relative = 'win',
       anchor = 'NW',
@@ -951,7 +954,9 @@ function M.set(new_opts)
     M.opts.icons.ui.menu = blank_icons
   end
 
+  local matcher = new_opts.fzf and new_opts.fzf.matcher or M.opts.fzf.matcher
   M.opts = vim.tbl_deep_extend('force', M.opts, new_opts)
+  M.opts.fzf.matcher = matcher
 end
 
 ---Evaluate a dynamic option value (with type T|fun(...): T)
