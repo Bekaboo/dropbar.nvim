@@ -123,8 +123,9 @@ describe('menu matcher integration', function()
   it(
     'preserves custom matcher state and maps ranges across omitted bytes',
     function()
-      local matcher = { selected = 3 }
-      function matcher:match(_, candidates)
+      local class = {}
+      local matcher = setmetatable({ selected = 3 }, { __index = class })
+      function class:match(_, candidates)
         assert.are.equal('axb', candidates[1])
         return { { index = self.selected, ranges = { { 0, 2 } } } }
       end
@@ -134,6 +135,7 @@ describe('menu matcher integration', function()
       require('dropbar').setup({
         fzf = { matcher = matcher, retain_inner_spaces = false },
       })
+      require('dropbar').setup({ menu = { preview = false } })
       menu:fuzzy_find_open()
       vim.wait(10)
       query(menu, 'anything', { 'a b' })
@@ -141,6 +143,7 @@ describe('menu matcher integration', function()
       assert.are.same({ 'ab' }, highlights(menu))
       require('dropbar').setup({
         fzf = { matcher = matchers.builtin, retain_inner_spaces = true },
+        menu = { preview = true },
       })
     end
   )

@@ -18,8 +18,6 @@ function M.to_ranges(positions)
 end
 
 ---@class fzf_entry_t
----@field index integer
----@field str string
 ---@field locations integer[]
 
 ---@class fzf_state_t
@@ -28,7 +26,6 @@ end
 ---@field menu_entries dropbar_menu_entry_t[]
 ---@field entries fzf_entry_t[]
 ---@field win integer
----@field num_entries integer
 local fzf_state_t = {}
 fzf_state_t.__index = fzf_state_t
 
@@ -60,8 +57,7 @@ function fzf_state_t:new(menu, win, opts)
       locations[char_idx] = c
       char_idx = char_idx + 1
       c = c + 1
-      -- this is used to keep a single space (if any) between words, because fzf's
-      -- algorithm prioritizes patterns that are at word beginnings
+      -- Retain word boundaries for matchers that reward word beginnings.
       if
         retain_inner_spaces
         and not encountered_space
@@ -75,10 +71,8 @@ function fzf_state_t:new(menu, win, opts)
     end
     entries[i] = {
       locations = locations,
-      index = i,
-      str = table.concat(chars),
     }
-    candidates[i] = entries[i].str
+    candidates[i] = table.concat(chars)
   end
   return setmetatable({
     candidates = candidates,
@@ -86,7 +80,6 @@ function fzf_state_t:new(menu, win, opts)
     menu_entries = { unpack(menu.entries) },
     entries = entries,
     win = win,
-    num_entries = num_entries,
   }, self)
 end
 
