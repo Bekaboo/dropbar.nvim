@@ -56,6 +56,64 @@ describe('[source][markdown]', function()
         source_markdown
       )
     )
+
+    it('does not skip lines when parsing incrementally', function()
+      vim.cmd.edit('tests/assets/markdown_incremental.md')
+      local expected_names = { 'H2', 'H203', 'H404' }
+      for test_point, expected_name in ipairs(expected_names) do
+        test.utils.test_symbol_path_at_test_point(
+          test_point,
+          { expected_name },
+          source_markdown
+        )()
+      end
+    end)
+
+    it('should ignore headings between tildes', function()
+      vim.cmd.edit('tests/assets/markdown_tildes.md')
+      test.utils.test_symbol_path_at_test_point(
+        1,
+        { 'Before tildes' },
+        source_markdown
+      )()
+      test.utils.test_symbol_path_at_test_point(
+        2,
+        { 'After tildes' },
+        source_markdown
+      )()
+    end)
+
+    it('only closes code blocks with a matching fence', function()
+      vim.cmd.edit('tests/assets/markdown_matching_fences.md')
+      test.utils.test_symbol_path_at_test_point(
+        1,
+        { 'Before matching fences' },
+        source_markdown
+      )()
+      test.utils.test_symbol_path_at_test_point(
+        2,
+        { 'After matching fences' },
+        source_markdown
+      )()
+    end)
+
+    it('closes code blocks with an indented fence', function()
+      vim.cmd.edit('tests/assets/markdown_indented_fence.md')
+      test.utils.test_symbol_path_at_test_point(
+        1,
+        { 'After indented fence' },
+        source_markdown
+      )()
+    end)
+
+    it('does not take inline code for a code block', function()
+      vim.cmd.edit('tests/assets/markdown_inline_code.md')
+      test.utils.test_symbol_path_at_test_point(
+        1,
+        { 'After inline code' },
+        source_markdown
+      )()
+    end)
   end)
 
   describe('symbol tree', function()

@@ -32,7 +32,7 @@ function markdown_heading_symbol_t:new(opts)
 end
 
 ---@class markdown_heading_symbols_parsed_list_t
----@field end { lnum: integer, inside_code_block: boolean }
+---@field end { lnum: integer, code_fence: string? }
 ---@field symbols markdown_heading_symbol_t[]
 local markdown_heading_symbols_parsed_list_t = {}
 markdown_heading_symbols_parsed_list_t.__index =
@@ -43,7 +43,7 @@ markdown_heading_symbols_parsed_list_t.__index =
 function markdown_heading_symbols_parsed_list_t:new(opts)
   return setmetatable(
     vim.tbl_deep_extend('force', {
-      ['end'] = { lnum = 0, inside_code_block = false },
+      ['end'] = { lnum = 0 },
       symbols = {},
     }, opts or {}),
     self
@@ -59,6 +59,20 @@ setmetatable(markdown_heading_buf_symbols, {
     return markdown_heading_buf_symbols[k]
   end,
 })
+
+---Get the fence of the code block that is still open after given line
+---@param line string
+---@param fence string? fence of the code block open before the line
+---@return string? fence nil if the line is not in a code block or closes it
+local function get_code_fence(line, fence)
+  if fence then
+    -- Closed by a fence of the same character that is at least as long, see
+    -- https://spec.commonmark.org/0.31.2/#fenced-code-blocks
+    return not line:match('^ ? ? ?' .. fence .. '+%s*$') and fence or nil
+  end
+  -- Lines like '```code``` text' contain inline code, not a code block
+  return line:match('^(```+)[^`]*$') or line:match('^~~~+')
+end
 
 ---Parse markdown file and update markdown heading symbols
 ---Side effect: change markdown_heading_buf_symbols
@@ -83,17 +97,15 @@ local function parse_buf(buf, lnum_end, incremental)
   if not incremental then
     lnum_start = 0
     symbols_parsed.symbols = {}
-    symbols_parsed['end'] = { lnum = 0, inside_code_block = false }
+    symbols_parsed['end'] = { lnum = 0 }
   end
   local lines = vim.api.nvim_buf_get_lines(buf, lnum_start, lnum_end, false)
-  symbols_parsed['end'].lnum = lnum_start + #lines + 1
+  symbols_parsed['end'].lnum = lnum_start + #lines
 
   for idx, line in ipairs(lines) do
-    if line:match('^```') then
-      symbols_parsed['end'].inside_code_block =
-        not symbols_parsed['end'].inside_code_block
-    end
-    if not symbols_parsed['end'].inside_code_block then
+    symbols_parsed['end'].code_fence =
+      get_code_fence(line, symbols_parsed['end'].code_fence)
+    if not symbols_parsed['end'].code_fence then
       local _, _, heading_notation, heading_str = line:find('^(#+)%s+(.*)')
       local level = heading_notation and #heading_notation or 0
       if level >= 1 and level <= 6 then
