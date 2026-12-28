@@ -1,3 +1,22 @@
+local M = {}
+
+---Convert one-based byte positions to ordered, merged half-open ranges.
+---@param positions integer[] Positions may be unordered or repeated
+---@return [integer, integer][]
+function M.to_ranges(positions)
+  table.sort(positions)
+  local ranges = {}
+  for _, pos in ipairs(positions) do
+    local range = ranges[#ranges]
+    if range and pos - 1 <= range[2] then
+      range[2] = math.max(range[2], pos)
+    else
+      ranges[#ranges + 1] = { pos - 1, pos }
+    end
+  end
+  return ranges
+end
+
 ---@class fzf_entry_t
 ---@field index integer
 ---@field str string
@@ -71,6 +90,6 @@ function fzf_state_t:new(menu, win, opts)
   }, self)
 end
 
-return {
-  fzf_state_t = fzf_state_t,
-}
+M.fzf_state_t = fzf_state_t
+
+return M

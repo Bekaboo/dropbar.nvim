@@ -79,25 +79,44 @@ describe('menu matcher integration', function()
     vim.wait(10)
   end)
 
+  for _, backend in ipairs({ 'builtin', 'fzf_native', 'mini', 'snacks' }) do
+    it(
+      backend
+        .. ' ranks, highlights, restores and selects original duplicate entries',
+      function()
+        menu:fuzzy_find_open({ matcher = matchers[backend] })
+        vim.wait(10)
+        query(menu, 'ab', { 'ab', 'ab', 'axb' })
+        assert.are.equal(entries[2], menu.entries[1])
+        assert.are.equal(entries[3], menu.entries[2])
+        assert.are.same({ 'ab', 'ab', 'ab' }, highlights(menu))
+        query(menu, 'zzz', {})
+        assert.are.same({}, highlights(menu))
+        query(menu, '', { 'axb', 'ab', 'ab' })
+        assert.are.same({}, highlights(menu))
+        query(menu, 'ab', { 'ab', 'ab', 'axb' })
+        menu:fuzzy_find_navigate(1)
+        menu:fuzzy_find_click_on_entry(1)
+        assert(vim.wait(1000, function()
+          return clicked == 3
+        end))
+      end
+    )
+  end
+
   it(
-    'ranks, highlights, restores and selects original duplicate entries',
+    'maps builtin character positions to rendered multibyte highlights',
     function()
-      menu:fuzzy_find_open({ matcher = matchers.builtin })
-      vim.wait(10)
-      query(menu, 'ab', { 'ab', 'ab', 'axb' })
-      assert.are.equal(entries[2], menu.entries[1])
-      assert.are.equal(entries[3], menu.entries[2])
-      assert.are.same({ 'ab', 'ab', 'ab' }, highlights(menu))
-      query(menu, 'zzz', {})
-      assert.are.same({}, highlights(menu))
-      query(menu, '', { 'axb', 'ab', 'ab' })
-      assert.are.same({}, highlights(menu))
-      query(menu, 'ab', { 'ab', 'ab', 'axb' })
-      menu:fuzzy_find_navigate(1)
-      menu:fuzzy_find_click_on_entry(1)
-      assert(vim.wait(1000, function()
-        return clicked == 3
-      end))
+      local name = string.char(195, 169) .. 'ab'
+      entries[2].components[1].name = name
+      vim.bo[menu.buf].modifiable = true
+      menu:fill_buf()
+      menu:fuzzy_find_open({
+        matcher = matchers.builtin,
+        char_pattern = '[^ ]',
+      })
+      query(menu, name, { name })
+      assert.are.same({ name }, highlights(menu))
     end
   )
 
@@ -106,16 +125,23 @@ describe('menu matcher integration', function()
     function()
       local matcher = { selected = 3 }
       function matcher:match(_, candidates)
-        assert.are.equal('axb ', candidates[1])
+        assert.are.equal('axb', candidates[1])
         return { { index = self.selected, ranges = { { 0, 2 } } } }
       end
-      require('dropbar').setup({ fzf = { matcher = matcher } })
+      entries[3].components[1].name = 'a b'
+      vim.bo[menu.buf].modifiable = true
+      menu:fill_buf()
+      require('dropbar').setup({
+        fzf = { matcher = matcher, retain_inner_spaces = false },
+      })
       menu:fuzzy_find_open()
       vim.wait(10)
-      query(menu, 'anything', { 'ab' })
+      query(menu, 'anything', { 'a b' })
       assert.are.equal(entries[3], menu.entries[1])
       assert.are.same({ 'ab' }, highlights(menu))
-      require('dropbar').setup({ fzf = { matcher = matchers.builtin } })
+      require('dropbar').setup({
+        fzf = { matcher = matchers.builtin, retain_inner_spaces = true },
+      })
     end
   )
 end)

@@ -21,6 +21,14 @@ deps/telescope-fzf-native.nvim: | deps
 		https://github.com/nvim-telescope/telescope-fzf-native.nvim
 	(cd deps/telescope-fzf-native.nvim && make)
 
+deps/mini.fuzzy: | deps
+	git -C deps clone --depth=1 --filter=blob:none \
+		https://github.com/nvim-mini/mini.fuzzy
+
+deps/snacks.nvim: | deps
+	git -C deps clone --depth=1 --filter=blob:none \
+		https://github.com/folke/snacks.nvim
+
 deps/gen-vimdoc.nvim: | deps
 	git -C deps clone --depth=1 --filter=blob:none \
 		https://github.com/Bekaboo/gen-vimdoc.nvim
@@ -38,7 +46,7 @@ doc/dropbar.txt: README.md lua | doc deps/ts-vimdoc.nvim deps/gen-vimdoc.nvim
 	sed -i 's/[ \t]\+$$//' $@ # remove trailing whitespaces
 
 .PHONY: test
-test: | deps/plenary.nvim deps/telescope-fzf-native.nvim
+test: | deps/plenary.nvim deps/telescope-fzf-native.nvim deps/mini.fuzzy deps/snacks.nvim
 	nvim --clean --headless -u tests/minimal_init.lua \
 		+"PlenaryBustedDirectory tests { minimal_init = 'tests/minimal_init.lua' }" \
 		+qa!
