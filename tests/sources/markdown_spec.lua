@@ -56,9 +56,6 @@ describe('[source][markdown]', function()
         source_markdown
       )
     )
-  end)
-
-  describe('parser', function()
     ---Get the names of the symbols at each line of a new markdown buffer, while
     ---moving down from the first line to the last
     ---@param lines string[]
