@@ -33,7 +33,7 @@ end
 ---@param test_point integer
 ---@param expected_names string[]
 ---@param source dropbar_source_t
----@return fun(test_point: integer, expected_headings: string[]) tester
+---@return fun() tester
 function test.utils.test_symbol_path_at_test_point(
   test_point,
   expected_names,
