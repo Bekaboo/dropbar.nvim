@@ -1,5 +1,12 @@
 # Changelog
 
+## [14.3.2](https://github.com/Bekaboo/dropbar.nvim/compare/v14.3.1...v14.3.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **sources.markdown:** do not skip lines and match code fences ([#295](https://github.com/Bekaboo/dropbar.nvim/issues/295)) ([72807fd](https://github.com/Bekaboo/dropbar.nvim/commit/72807fded05b0222c8cf583802c8cf1e128e1e60))
+
 ## [14.3.1](https://github.com/Bekaboo/dropbar.nvim/compare/v14.3.0...v14.3.1) (2026-12-21)
 
 
