@@ -56,74 +56,63 @@ describe('[source][markdown]', function()
         source_markdown
       )
     )
-    ---Get the names of the symbols at each line of a new markdown buffer, while
-    ---moving down from the first line to the last
-    ---@param lines string[]
-    ---@return string[][]
-    local function get_names_at_lines(lines)
-      vim.cmd.enew()
-      vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
-      vim.bo.filetype = 'markdown'
-      local names = {}
-      for lnum = 1, #lines do
-        names[lnum] = vim.tbl_map(
-          function(symbol)
-            return symbol.name
-          end,
-          source_markdown.get_symbols(
-            vim.api.nvim_get_current_buf(),
-            vim.api.nvim_get_current_win(),
-            { lnum, 0 }
-          )
-        )
-      end
-      return names
-    end
 
     it('does not skip lines when parsing incrementally', function()
-      local lines = {}
-      local names = {}
-      for lnum = 1, 500 do
-        lines[lnum] = '# H' .. lnum
-        names[lnum] = { 'H' .. lnum }
+      vim.cmd.edit('tests/assets/markdown_incremental.md')
+      local expected_names = { 'H2', 'H203', 'H404' }
+      for test_point, expected_name in ipairs(expected_names) do
+        test.utils.test_symbol_path_at_test_point(
+          test_point,
+          { expected_name },
+          source_markdown
+        )()
       end
-      assert.are.same(names, get_names_at_lines(lines))
     end)
 
     it('should ignore headings between tildes', function()
-      assert.are.same(
-        { {}, {}, {}, {}, { 'H1' } },
-        get_names_at_lines({ '~~~sh', 'ls', '# Comment', '~~~', '# H1' })
-      )
+      vim.cmd.edit('tests/assets/markdown_tildes.md')
+      test.utils.test_symbol_path_at_test_point(
+        1,
+        { 'Before tildes' },
+        source_markdown
+      )()
+      test.utils.test_symbol_path_at_test_point(
+        2,
+        { 'After tildes' },
+        source_markdown
+      )()
     end)
 
     it('only closes code blocks with a matching fence', function()
-      assert.are.same(
-        { {}, {}, {}, {}, {}, {}, { 'H1' } },
-        get_names_at_lines({
-          '````md',
-          '```',
-          '# Comment',
-          '~~~~',
-          '````sh',
-          '````',
-          '# H1',
-        })
-      )
+      vim.cmd.edit('tests/assets/markdown_matching_fences.md')
+      test.utils.test_symbol_path_at_test_point(
+        1,
+        { 'Before matching fences' },
+        source_markdown
+      )()
+      test.utils.test_symbol_path_at_test_point(
+        2,
+        { 'After matching fences' },
+        source_markdown
+      )()
     end)
 
     it('closes code blocks with an indented fence', function()
-      assert.are.same(
-        { {}, {}, {}, { 'H1' } },
-        get_names_at_lines({ '```', '# Comment', '   ```', '# H1' })
-      )
+      vim.cmd.edit('tests/assets/markdown_indented_fence.md')
+      test.utils.test_symbol_path_at_test_point(
+        1,
+        { 'After indented fence' },
+        source_markdown
+      )()
     end)
 
     it('does not take inline code for a code block', function()
-      assert.are.same(
-        { {}, { 'H1' } },
-        get_names_at_lines({ '```code``` and text', '# H1' })
-      )
+      vim.cmd.edit('tests/assets/markdown_inline_code.md')
+      test.utils.test_symbol_path_at_test_point(
+        1,
+        { 'After inline code' },
+        source_markdown
+      )()
     end)
   end)
 
