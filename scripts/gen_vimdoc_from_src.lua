@@ -5,6 +5,7 @@ require('gen').run({
       'lua/dropbar/api.lua',
       'lua/dropbar/bar.lua',
       'lua/dropbar/menu.lua',
+      'lua/dropbar/matchers/init.lua',
       'lua/dropbar/sources/init.lua',
       'lua/dropbar/utils',
     },
@@ -17,6 +18,7 @@ require('gen').run({
       'lua/dropbar/utils/menu.lua',
       'lua/dropbar/utils/source.lua',
       'lua/dropbar/utils/fzf.lua',
+      'lua/dropbar/matchers/init.lua',
     },
     section_name = {
       ['lua/dropbar/api.lua'] = 'API',
@@ -27,6 +29,7 @@ require('gen').run({
       ['lua/dropbar/utils/menu.lua'] = 'Menu Utils',
       ['lua/dropbar/utils/source.lua'] = 'Source Utils',
       ['lua/dropbar/utils/fzf.lua'] = 'Fzf Utils',
+      ['lua/dropbar/matchers/init.lua'] = 'Matchers',
     },
     section_fmt = function(name)
       return string.format('DROPBAR %s', name:upper())

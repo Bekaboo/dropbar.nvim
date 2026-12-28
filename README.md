@@ -52,8 +52,6 @@ https://github.com/Bekaboo/dropbar.nvim/assets/76579810/e8c1ac26-0321-4762-9975-
   or any third-party UI libraries to work.
   As long as the language server or the treesitter parser is installed,
   it should work just fine.
-  Optionally, you can install [telescope-fzf-native](https://github.com/nvim-telescope/telescope-fzf-native.nvim)
-  to add fuzzy search support to dropbar menus.
 - Drop-down menu components and winbar symbols that response to
       mouse/cursor hovering:
     ![hover](https://github.com/Bekaboo/dropbar.nvim/assets/76579810/c944d61c-d39b-42e9-8b24-e3e33672b0d2)
@@ -70,7 +68,6 @@ https://github.com/Bekaboo/dropbar.nvim/assets/76579810/e8c1ac26-0321-4762-9975-
 - Neovim >= 0.11.0
 - Optional
   - [nvim-web-devicons](https://github.com/nvim-tree/nvim-web-devicons), if you want to see icons for different filetypes
-  - [telescope-fzf-native](https://github.com/nvim-telescope/telescope-fzf-native.nvim), if you want fuzzy search support
   - Working language server installation for the lsp source to work
   - Working treesitter parser installation for the treesitter source to work
 
@@ -82,11 +79,6 @@ https://github.com/Bekaboo/dropbar.nvim/assets/76579810/e8c1ac26-0321-4762-9975-
   require('lazy').setup({
     {
       'Bekaboo/dropbar.nvim',
-      -- optional, but required for fuzzy finder support
-      dependencies = {
-        'nvim-telescope/telescope-fzf-native.nvim',
-        build = 'make'
-      },
       config = function()
         local dropbar_api = require('dropbar.api')
         vim.keymap.set('n', '<Leader>;', dropbar_api.pick, { desc = 'Pick symbols in winbar' })
@@ -103,10 +95,6 @@ https://github.com/Bekaboo/dropbar.nvim/assets/76579810/e8c1ac26-0321-4762-9975-
   require('packer').startup(function(use)
     use({
       'Bekaboo/dropbar.nvim',
-      requires = {
-        'nvim-telescope/telescope-fzf-native.nvim',
-        run = 'make'
-      },
       config = function ()
         local dropbar_api = require('dropbar.api')
         vim.keymap.set('n', '<Leader>;', dropbar_api.pick, { desc = 'Pick symbols in winbar' })
@@ -144,7 +132,7 @@ https://github.com/Bekaboo/dropbar.nvim/assets/76579810/e8c1ac26-0321-4762-9975-
     each component to select it
 - Fuzzy finder
   - Use `dropbar_menu_t:fuzzy_find_open()` to interactively
-    filter, select and preview entries using fzf
+    filter, select and preview entries
   - `<Esc>`: exit fzf mode
   - `<Up>/<Down>`: move the cursor in fzf mode
   - `<CR>`: call the on_click callback of the symbol under the cursor
@@ -496,6 +484,15 @@ menu:
 
 These options live under `opts.fzf` and are used to control the behavior and
 appearance of the fuzzy finder interface.
+
+- `opts.fzf.matcher`
+  - Matcher implementation for fuzzy searching symbols
+  - Provided implementations:
+    - `builtin`: no dependency; uses `vim.fn.matchfuzzypos()`
+    - `fzf_native`: [telescope-fzf-native.nvim](https://github.com/nvim-telescope/telescope-fzf-native.nvim)
+    - `mini`: [mini.fuzzy](https://github.com/nvim-mini/mini.fuzzy)
+    - `snacks`: [snacks.nvim](https://github.com/folke/snacks.nvim)
+  - Default: `require('dropbar.matchers').builtin`
 
 - `opts.fzf.keymaps`
   - The keymaps that will apply in insert mode, in the fzf prompt buffer
